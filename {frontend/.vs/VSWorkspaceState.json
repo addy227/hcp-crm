@@ -1,0 +1,9 @@
+{
+  "ExpandedNodes": [
+    "",
+    "\\src",
+    "\\src\\{components,store,api,styles},backend"
+  ],
+  "SelectedNode": "\\src\\{components,store,api,styles},backend\\{agent,models,routers,db}}",
+  "PreviewInSolutionExplorer": false
+}
