@@ -1,200 +1,42 @@
 # HCP CRM — AI-First Healthcare Professional CRM
 
-An AI-powered CRM system for pharmaceutical field representatives, featuring a LangGraph AI agent (ARIA) for intelligent HCP interaction management.
+A full-stack CRM system for pharmaceutical field representatives. Instead of manually filling in forms after each HCP visit, reps describe what happened in plain English and the AI assistant extracts and populates every field automatically.
 
 ---
 
-## Architecture Overview
+## What it does
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                        React Frontend                           │
-│  Redux Store (interactions, hcps, chat, ui)                     │
-│                                                                 │
-│  ┌──────────────────┐    ┌──────────────────────────────────┐  │
-│  │  Structured Form │    │   Chat Interface (ARIA)          │  │
-│  │  (FormLogger)    │    │   (ChatLogger)                   │  │
-│  └──────────────────┘    └──────────────────────────────────┘  │
-└──────────────────────────────┬──────────────────────────────────┘
-                               │ HTTP / Axios
-┌──────────────────────────────▼──────────────────────────────────┐
-│                    FastAPI Backend                               │
-│                                                                 │
-│  /api/interactions  /api/hcps  /api/chat                        │
-│                                                                 │
-│  ┌──────────────────────────────────────────────────────────┐  │
-│  │              LangGraph Agent (ARIA)                      │  │
-│  │                                                          │  │
-│  │  Tool 1: log_interaction    (Groq: gemma2-9b-it)        │  │
-│  │  Tool 2: edit_interaction                               │  │
-│  │  Tool 3: get_hcp_profile                                │  │
-│  │  Tool 4: schedule_follow_up                             │  │
-│  │  Tool 5: generate_call_plan (Groq: llama-3.3-70b)      │  │
-│  └──────────────────────────────────────────────────────────┘  │
-└──────────────────────────────┬──────────────────────────────────┘
-                               │ SQLAlchemy ORM
-┌──────────────────────────────▼──────────────────────────────────┐
-│                    PostgreSQL Database                           │
-│  Tables: hcps, interactions, products                           │
-└─────────────────────────────────────────────────────────────────┘
-```
+The core screen is a split layout — an editable interaction form on the left, and an AI chat panel on the right. The rep types a natural language description of their visit, and the AI agent extracts the HCP name, date, time, sentiment, topics, products discussed, materials shared, and next steps — then populates the form in real time with a blue flash on each updated field.
+
+The form remains fully editable at any time, but the point of the system is that the rep never needs to touch it manually.
 
 ---
 
 ## Tech Stack
 
-| Layer     | Technology                              |
-|-----------|-----------------------------------------|
-| Frontend  | React 18, Redux Toolkit, React Router   |
-| Styling   | CSS Variables, Google Inter font        |
-| Backend   | Python, FastAPI, Uvicorn                |
-| AI Agent  | LangGraph, LangChain                    |
-| LLMs      | Groq (gemma2-9b-it, llama-3.3-70b-versatile) |
-| Database  | PostgreSQL, SQLAlchemy ORM              |
+| Layer | Technology |
+|-------|-----------|
+| Frontend | React 18, Redux Toolkit, React Router |
+| Styling | CSS Variables, Google Inter font |
+| Backend | Python, FastAPI, Uvicorn |
+| AI Agent | LangGraph (ReAct agent) |
+| LLM | Groq — llama-3.3-70b-versatile |
+| Database | PostgreSQL, SQLAlchemy ORM |
+| Validation | Pydantic v2 |
 
 ---
 
-## LangGraph Agent — ARIA
+## LangGraph Tools
 
-ARIA (AI Representative Intelligence Assistant) is a LangGraph ReAct agent that manages the full HCP interaction lifecycle.
+The AI agent has 5 tools bound to it:
 
-### Agent Flow
-
-```
-User Message
-     │
-     ▼
-  [Agent Node] ─── LLM decides which tool to call
-     │
-     ▼
-  [Tool Node] ─── Executes selected tool against DB / LLM
-     │
-     ▼
-  [Agent Node] ─── LLM synthesizes result and responds
-     │
-     ▼  (loops until no more tool calls)
-  Final Response
-```
-
-### Tools
-
-#### Tool 1: `log_interaction`
-Captures an HCP interaction from free-form notes. Internally calls Groq (gemma2-9b-it) to:
-- Generate a 2-3 sentence professional summary
-- Extract key topics (list)
-- Detect sentiment (positive/neutral/negative)
-Saves the structured record to PostgreSQL.
-
-#### Tool 2: `edit_interaction`
-Modifies a specific field of an existing interaction by ID. Supports all fields: sentiment, next_steps, summary, products_discussed, key_topics, status, follow_up_date, duration_minutes, location, interaction_type.
-
-#### Tool 3: `get_hcp_profile`
-Retrieves full HCP profile including specialty, NPI, prescribing potential, and the 5 most recent interactions with summaries.
-
-#### Tool 4: `schedule_follow_up`
-Sets a follow-up date on an interaction and appends follow-up context to next_steps.
-
-#### Tool 5: `generate_call_plan`
-Uses Groq (llama-3.3-70b-versatile) to generate a structured pre-call plan including:
-- Primary call objective
-- 3-5 tailored talking points
-- Objection handlers with responses
-- Recommended leave-behind materials
-- Personalized ice-breaker based on interaction history
-
----
-
-## Setup Instructions
-
-### Prerequisites
-- Python 3.10+
-- Node.js 18+
-- PostgreSQL 14+
-- A [Groq API key](https://console.groq.com)
-
----
-
-### 1. Database Setup
-
-```sql
-CREATE DATABASE hcp_crm;
-```
-
----
-
-### 2. Backend Setup
-
-```bash
-cd backend
-
-# Create virtual environment
-python -m venv venv
-source venv/bin/activate   # Windows: venv\Scripts\activate
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Configure environment
-cp .env.example .env
-# Edit .env: set DATABASE_URL and GROQ_API_KEY
-
-# Run the server
-uvicorn main:app --reload --port 8000
-```
-
-The API will be live at `http://localhost:8000`  
-Swagger docs: `http://localhost:8000/docs`
-
----
-
-### 3. Frontend Setup
-
-```bash
-cd frontend
-
-# Install dependencies
-npm install
-
-# Start development server
-npm start
-```
-
-The app will open at `http://localhost:3000`
-
----
-
-### 4. Seed Sample Data
-
-On first load, the app automatically seeds 4 sample HCPs. You can also call:
-
-```
-POST http://localhost:8000/api/hcps/seed
-```
-
----
-
-## API Endpoints
-
-| Method | Endpoint                        | Description              |
-|--------|---------------------------------|--------------------------|
-| GET    | /api/hcps/                      | List all HCPs            |
-| POST   | /api/hcps/                      | Create HCP               |
-| POST   | /api/hcps/seed                  | Seed sample HCPs         |
-| GET    | /api/interactions/              | List interactions        |
-| POST   | /api/interactions/              | Create interaction       |
-| PATCH  | /api/interactions/{id}          | Update interaction       |
-| DELETE | /api/interactions/{id}          | Delete interaction       |
-| GET    | /api/interactions/hcp/{hcp_id}  | Interactions by HCP      |
-| POST   | /api/chat/                      | Chat with ARIA agent     |
-
----
-
-## Environment Variables
-
-```env
-DATABASE_URL=postgresql://postgres:password@localhost:5432/hcp_crm
-GROQ_API_KEY=your_groq_api_key_here
-```
+| Tool | What it does |
+|------|-------------|
+| `log_interaction` | Extracts HCP name, date, time, sentiment, topics, products and materials from free-form text using a second LLM call, then saves a structured record to PostgreSQL |
+| `edit_interaction` | Updates only the specific fields the user asks to change — without touching anything else |
+| `get_hcp_profile` | Looks up an HCP by name and returns their profile plus last 5 interaction summaries |
+| `schedule_follow_up` | Sets a follow-up date and appends context to the next steps field |
+| `generate_call_plan` | Generates a pre-call plan with talking points, objection handlers, and recommended materials |
 
 ---
 
@@ -207,7 +49,7 @@ hcp-crm/
 │   ├── requirements.txt
 │   ├── .env.example
 │   ├── agent/
-│   │   └── crm_agent.py         # LangGraph agent + all 5 tools
+│   │   └── crm_agent.py         # LangGraph ReAct agent + all 5 tools
 │   ├── db/
 │   │   ├── database.py          # SQLAlchemy engine + session
 │   │   ├── models.py            # HCP, Interaction, Product models
@@ -215,26 +57,150 @@ hcp-crm/
 │   └── routers/
 │       ├── interactions.py      # CRUD for interactions
 │       ├── hcps.py              # CRUD for HCPs
-│       └── chat.py              # Chat endpoint → ARIA agent
+│       └── chat.py              # Chat endpoint → LangGraph agent
 └── frontend/
     ├── public/index.html
     ├── package.json
     └── src/
-        ├── App.js               # Router setup + initial data load
-        ├── index.js             # React + Redux Provider entry
-        ├── api/client.js        # Axios instance
-        ├── styles/global.css    # Design system + CSS variables
+        ├── App.js
+        ├── index.js
+        ├── api/client.js
+        ├── styles/global.css
         ├── store/
-        │   ├── index.js         # configureStore
+        │   ├── index.js
         │   ├── interactionsSlice.js
         │   ├── hcpsSlice.js
         │   ├── chatSlice.js
         │   └── uiSlice.js
         └── components/
-            ├── Layout.js            # Sidebar + notification system
-            ├── LogInteractionPage.js # Mode toggle (Form / Chat)
-            ├── FormLogger.js        # Structured form
-            ├── ChatLogger.js        # ARIA chat interface
-            ├── InteractionsListPage.js # List + inline edit
-            └── DashboardPage.js     # Stats + recent activity
+            ├── Layout.js
+            ├── LogInteractionPage.js
+            ├── ChatLogger.js
+            ├── InteractionsListPage.js
+            └── DashboardPage.js
+```
+
+---
+
+## Setup Instructions
+
+### Prerequisites
+
+- Python 3.10+
+- Node.js 18+
+- PostgreSQL 14+
+- A Groq API key from [console.groq.com](https://console.groq.com)
+
+---
+
+### 1. Database
+
+Open pgAdmin or psql and run:
+
+```sql
+CREATE DATABASE hcp_crm;
+```
+
+---
+
+### 2. Backend
+
+```bash
+cd backend
+
+# Create and activate virtual environment
+python -m venv venv
+
+# Windows
+venv\Scripts\activate
+# Mac/Linux
+source venv/bin/activate
+
+# Install dependencies
+pip install -r requirements.txt
+
+# Configure environment
+cp .env.example .env
+```
+
+Edit `.env` with your values:
+
+```
+DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@localhost:5432/hcp_crm
+GROQ_API_KEY=your_groq_api_key_here
+```
+
+Start the backend:
+
+```bash
+uvicorn main:app --reload --port 8000
+```
+
+You should see `Application startup complete`. API docs at `http://localhost:8000/docs`.
+
+---
+
+### 3. Frontend
+
+Open a second terminal (keep the backend running):
+
+```bash
+cd frontend
+npm install
+npm start
+```
+
+The app opens at `http://localhost:3000`.
+
+---
+
+### 4. Seed sample data
+
+On first load the app automatically seeds 4 sample HCPs. You can also trigger it manually:
+
+```
+POST http://localhost:8000/api/hcps/seed
+```
+
+---
+
+## API Endpoints
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | /api/hcps/ | List all HCPs |
+| POST | /api/hcps/ | Create HCP |
+| POST | /api/hcps/seed | Seed sample HCPs |
+| GET | /api/interactions/ | List interactions |
+| POST | /api/interactions/ | Create interaction |
+| PATCH | /api/interactions/{id} | Update interaction |
+| DELETE | /api/interactions/{id} | Delete interaction |
+| GET | /api/interactions/hcp/{hcp_id} | Interactions by HCP |
+| POST | /api/chat/ | Chat with AI agent |
+
+---
+
+## Environment Variables
+
+```env
+DATABASE_URL=postgresql://postgres:password@localhost:5432/hcp_crm
+GROQ_API_KEY=your_groq_api_key_here
+```
+
+---
+
+## Note on Model
+
+The assignment specification listed `gemma2-9b-it` as the intended Groq model. This model was decommissioned by Groq in early 2025 and is no longer available. The equivalent replacement `llama-3.3-70b-versatile` has been used, which is actively supported and operates in the same performance tier for structured extraction and tool calling tasks.
+
+---
+
+## Running locally — quick reference
+
+```bash
+# Terminal 1 — Backend
+cd backend && venv\Scripts\activate && uvicorn main:app --reload --port 8000
+
+# Terminal 2 — Frontend
+cd frontend && npm start
 ```
